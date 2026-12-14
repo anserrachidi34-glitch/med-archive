@@ -131,7 +131,7 @@ export default function App() {
       setAuteur('');
       setFichier(null);
       e.target.reset();
-      setMessageSucces('Merci ! Ton résumé a bien été envoyé. Il sera visible par la promo dès validation par le PDE.');
+      setMessageSucces('Merci ! Ton résumé a bien été envoyé. Il sera visible par la promo dès validation par le admin.');
     } catch (err) {
       alert("Erreur lors de l'envoi : " + err.message);
     } finally {
@@ -444,7 +444,7 @@ export default function App() {
             {!session ? (
               <div className="max-w-sm mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
                 <div className="flex items-center gap-2 text-slate-800 font-bold text-lg mb-4">
-                  <Lock className="w-5 h-5 text-teal-700" /> Espace Modération PDE
+                  <Lock className="w-5 h-5 text-teal-700" /> Espace Modération admin
                 </div>
                 {erreurAdmin && <p className="text-red-600 text-xs mb-3">{erreurAdmin}</p>}
                 <form onSubmit={connexionAdmin} className="space-y-3">
