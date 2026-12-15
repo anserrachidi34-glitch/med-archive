@@ -909,7 +909,7 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="inline-flex items-center justify-center gap-2 w-full py-2 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium rounded-lg transition"
                           >
-                            <ExternalLink className="w-4 h-4" /> Ouvrir le dossier Drive
+<ExternalLink className="w-4 h-4" /> {lien.categorie === 'FMPM' ? 'Ouvrir le dossier Drive' : 'Ouvrir'}
                           </a>
 
                           {session && (
