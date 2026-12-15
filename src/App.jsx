@@ -10,7 +10,7 @@ const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-const GOOGLE_SCRIPT_URL = "PASTE_YOUR_EXEC_URL_HERE";
+const GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzZzK37_kcvB_BIfEJzam-ESdKJtS8m4YKTsI-cYM9Md-wu5PS52d0Fe3hoE1JXYfA/exec";
 
 const fileToBase64 = (file) => new Promise((resolve, reject) => {
   const reader = new FileReader();
