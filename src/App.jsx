@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { 
   BookOpen, Upload, ShieldCheck, Search, FileText, Folder, FolderPlus,
-  CheckCircle, XCircle, Eye, LogOut, Lock, Loader2, ExternalLink, Pencil, Trash2 
+  CheckCircle, XCircle, Eye, LogOut, Lock, Loader2, ExternalLink, Pencil, Trash2,
+  Stethoscope, HardDrive, Link as LinkIcon, Plus
 } from 'lucide-react';
 
 // --- CONNEXION SUPABASE & GOOGLE DRIVE ---
@@ -19,43 +20,80 @@ const fileToBase64 = (file) => new Promise((resolve, reject) => {
   reader.onerror = (error) => reject(error);
 });
 
-// --- LISTE DES MODULES ---
+// =========================================================================
+// CONFIGURATION DE L'ANNÉE (SEUL BLOC À MODIFIER L'ANNÉE PROCHAINE)
+// Ex: Remplacer "1ère Année" par "2ème Année", "S1"/"S2" par "S3"/"S4"
+// =========================================================================
+const CONFIG_ANNEE = {
+  titreSite: "MedArchive • 1ère Année",
+  sousTitre: "Bibliothèque Collaborative FMPM",
+  sem1: {
+    code: "S1",
+    label: "Semestre 1",
+    modules: [
+      "Anatomie 1",
+      "Histologie-Embryologie",
+      "Biostatistique et Santé publique",
+      "Biologie et génétique fondamentale",
+      "Chimie-Biochimie",
+      "Méthodologie de travail universitaire"
+    ]
+  },
+  sem2: {
+    code: "S2",
+    label: "Semestre 2",
+    modules: [
+      "Anatomie 2",
+      "Hématologie-Immunologie",
+      "Bactériologie-Virologie",
+      "Physiologie 1",
+      "Biophysique",
+      "Anglais"
+    ]
+  }
+};
+
 const MODULES_PAR_SEMESTRE = {
-  S1: [
-    "Anatomie 1",
-    "Histologie-Embryologie",
-    "Biostatistique et Santé publique",
-    "Biologie et génétique fondamentale",
-    "Chimie-Biochimie",
-    "Méthodologie de travail universitaire"
-  ],
-  S2: [
-    "Anatomie 2",
-    "Hématologie-Immunologie",
-    "Bactériologie-Virologie",
-    "Physiologie 1",
-    "Biophysique",
-    "Anglais"
-  ]
+  [CONFIG_ANNEE.sem1.code]: CONFIG_ANNEE.sem1.modules,
+  [CONFIG_ANNEE.sem2.code]: CONFIG_ANNEE.sem2.modules
+};
+
+const obtenirLabelSemestre = (code) => {
+  if (code === CONFIG_ANNEE.sem1.code) return CONFIG_ANNEE.sem1.label;
+  if (code === CONFIG_ANNEE.sem2.code) return CONFIG_ANNEE.sem2.label;
+  return "Stages";
 };
 
 export default function App() {
-  // Navigation & États
+  // Navigation principale
   const [onglet, setOnglet] = useState('consulter'); // 'consulter' | 'deposer' | 'admin'
-  const [semestreActif, setSemestreActif] = useState('S1');
+  // Section active dans Consulter : CONFIG_ANNEE.sem1.code | CONFIG_ANNEE.sem2.code | 'STAGES' | 'DRIVE'
+  const [sectionActive, setSectionActive] = useState(CONFIG_ANNEE.sem1.code);
+  
+  // Filtres Semestres
   const [moduleActif, setModuleActif] = useState('Tous');
   const [tableauActif, setTableauActif] = useState('Tous');
+  
+  // Filtre Stages
+  const [dossierStageActif, setDossierStageActif] = useState('Tous');
+  
+  // Sous-onglet Liens Drive : 'FMPM' | 'AUTRES'
+  const [sousOngletDrive, setSousOngletDrive] = useState('FMPM');
+  
+  // Barre de recherche
   const [recherche, setRecherche] = useState('');
   
-  // Données
+  // Données depuis Supabase
   const [documents, setDocuments] = useState([]);
   const [tableaux, setTableaux] = useState([]);
+  const [dossiersStages, setDossiersStages] = useState([]);
+  const [liensDrive, setLiensDrive] = useState([]);
   const [chargement, setChargement] = useState(true);
   
   // Formulaire de dépôt étudiant
   const [titre, setTitre] = useState('');
-  const [semestreDepot, setSemestreDepot] = useState('S1');
-  const [moduleDepot, setModuleDepot] = useState(MODULES_PAR_SEMESTRE.S1[0]);
+  const [categorieDepot, setCategorieDepot] = useState(CONFIG_ANNEE.sem1.code);
+  const [moduleDepot, setModuleDepot] = useState(CONFIG_ANNEE.sem1.modules[0]);
   const [tableauDepot, setTableauDepot] = useState('');
   const [fichier, setFichier] = useState(null);
   const [envoiEnCours, setEnvoiEnCours] = useState(false);
@@ -68,12 +106,21 @@ export default function App() {
   const [erreurAdmin, setErreurAdmin] = useState('');
   const [docsEnAttente, setDocsEnAttente] = useState([]);
 
-  // Création d'un tableau (Admin)
-  const [nouveauTabSemestre, setNouveauTabSemestre] = useState('S1');
-  const [nouveauTabModule, setNouveauTabModule] = useState(MODULES_PAR_SEMESTRE.S1[0]);
+  // Création d'un tableau de module (Admin)
+  const [nouveauTabSemestre, setNouveauTabSemestre] = useState(CONFIG_ANNEE.sem1.code);
+  const [nouveauTabModule, setNouveauTabModule] = useState(CONFIG_ANNEE.sem1.modules[0]);
   const [nouveauTabNom, setNouveauTabNom] = useState('');
 
-  // Charger les documents et tableaux au démarrage
+  // Création d'un dossier de Stage (Admin)
+  const [nouveauDossierStage, setNouveauDossierStage] = useState('');
+
+  // Création d'un lien Drive (Admin)
+  const [nouveauLienCat, setNouveauLienCat] = useState('FMPM');
+  const [nouveauLienTitre, setNouveauLienTitre] = useState('');
+  const [nouveauLienDesc, setNouveauLienDesc] = useState('');
+  const [nouveauLienUrl, setNouveauLienUrl] = useState('');
+
+  // Charger toutes les données au démarrage
   useEffect(() => {
     chargerDonnees();
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -84,7 +131,7 @@ export default function App() {
 
   async function chargerDonnees() {
     setChargement(true);
-    const [docsRes, tabsRes] = await Promise.all([
+    const [docsRes, tabsRes, stagesRes, liensRes] = await Promise.all([
       supabase
         .from('documents')
         .select('*')
@@ -93,11 +140,21 @@ export default function App() {
       supabase
         .from('tableaux')
         .select('*')
-        .order('nom', { ascending: true })
+        .order('nom', { ascending: true }),
+      supabase
+        .from('dossiers_stages')
+        .select('*')
+        .order('nom', { ascending: true }),
+      supabase
+        .from('liens_drive')
+        .select('*')
+        .order('created_at', { ascending: false })
     ]);
     
     if (!docsRes.error && docsRes.data) setDocuments(docsRes.data);
     if (!tabsRes.error && tabsRes.data) setTableaux(tabsRes.data);
+    if (!stagesRes.error && stagesRes.data) setDossiersStages(stagesRes.data);
+    if (!liensRes.error && liensRes.data) setLiensDrive(liensRes.data);
     setChargement(false);
   }
 
@@ -111,21 +168,15 @@ export default function App() {
     if (!error && data) setDocsEnAttente(data);
   }
 
-  // Envoi d'un résumé par un étudiant vers Google Drive
+  // Envoi d'un document (Résumé ou Rapport de stage) par un étudiant vers Google Drive
   async function gererEnvoiResume(e) {
     e.preventDefault();
     if (!fichier || !titre.trim()) return;
-
-    if (fichier.size > 35 * 1024 * 1024) {
-      alert("Ce fichier dépasse 35 Mo. Compresse le PDF avant de l'envoyer.");
-      return;
-    }
 
     setEnvoiEnCours(true);
     setMessageSucces('');
 
     try {
-      // 1. Convertir le fichier et l'envoyer vers Google Drive (400 Go)
       const base64Data = await fileToBase64(fichier);
 
       const driveResponse = await fetch(GOOGLE_SCRIPT_URL, {
@@ -142,13 +193,14 @@ export default function App() {
         throw new Error(driveResult.message || "Erreur lors de l'envoi vers Google Drive");
       }
 
-      // 2. Enregistrer dans Supabase avec statut "en_attente"
+      const moduleEnregistre = categorieDepot === 'STAGES' ? 'Stages' : moduleDepot;
+
       const { error: dbError } = await supabase
         .from('documents')
         .insert([{
           titre: titre.trim(),
-          semestre: semestreDepot,
-          module: moduleDepot,
+          semestre: categorieDepot,
+          module: moduleEnregistre,
           tableau: tableauDepot || '',
           auteur: 'Promo',
           fichier_url: driveResult.url,
@@ -157,7 +209,6 @@ export default function App() {
 
       if (dbError) throw dbError;
 
-      // Réinitialiser le formulaire
       setTitre('');
       setTableauDepot('');
       setFichier(null);
@@ -186,7 +237,7 @@ export default function App() {
     }
   }
 
-  // Créer un nouveau tableau / sous-dossier (Admin)
+  // --- GESTION ADMIN : TABLEAUX DE MODULES ---
   async function creerTableau(e) {
     e.preventDefault();
     const nomPropre = nouveauTabNom.trim();
@@ -213,13 +264,12 @@ export default function App() {
       setTableaux([...tableaux, data[0]].sort((a, b) => a.nom.localeCompare(b.nom)));
       setNouveauTabNom('');
     } else if (error) {
-      alert("Erreur lors de la création du tableau : " + error.message);
+      alert("Erreur : " + error.message);
     }
   }
 
-  // Supprimer un tableau (Admin)
   async function supprimerTableau(tab) {
-    if (!confirm(`Supprimer le tableau "${tab.nom}" ? Les fichiers qu'il contient resteront dans le module mais seront marqués "Non classé".`)) return;
+    if (!confirm(`Supprimer le tableau "${tab.nom}" ? Les fichiers qu'il contient seront marqués "Non classé".`)) return;
 
     const { error } = await supabase.from('tableaux').delete().eq('id', tab.id);
     if (!error) {
@@ -239,14 +289,123 @@ export default function App() {
     }
   }
 
-  // Valider un résumé en attente (Admin)
+  // --- GESTION ADMIN : DOSSIERS DE STAGES ---
+  async function creerDossierStage(e) {
+    e.preventDefault();
+    const nomPropre = nouveauDossierStage.trim();
+    if (!nomPropre) return;
+
+    if (dossiersStages.some(d => d.nom.toLowerCase() === nomPropre.toLowerCase())) {
+      alert("Ce dossier de stage existe déjà.");
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from('dossiers_stages')
+      .insert([{ nom: nomPropre }])
+      .select();
+
+    if (!error && data) {
+      setDossiersStages([...dossiersStages, data[0]].sort((a, b) => a.nom.localeCompare(b.nom)));
+      setNouveauDossierStage('');
+    } else if (error) {
+      alert("Erreur : " + error.message);
+    }
+  }
+
+  async function supprimerDossierStage(dossier) {
+    if (!confirm(`Supprimer le dossier "${dossier.nom}" ? Les fichiers qu'il contient resteront dans Stages sous "Non classé".`)) return;
+
+    const { error } = await supabase.from('dossiers_stages').delete().eq('id', dossier.id);
+    if (!error) {
+      await supabase
+        .from('documents')
+        .update({ tableau: '' })
+        .eq('semestre', 'STAGES')
+        .eq('tableau', dossier.nom);
+
+      setDossiersStages(dossiersStages.filter(d => d.id !== dossier.id));
+      setDocuments(documents.map(d => 
+        (d.semestre === 'STAGES' && d.tableau === dossier.nom) 
+          ? { ...d, tableau: '' } 
+          : d
+      ));
+    }
+  }
+
+  // --- GESTION ADMIN : LIENS GOOGLE DRIVE ---
+  async function ajouterLienDrive(e) {
+    e.preventDefault();
+    if (!nouveauLienTitre.trim() || !nouveauLienUrl.trim()) return;
+
+    let urlPropre = nouveauLienUrl.trim();
+    if (!urlPropre.startsWith('http://') && !urlPropre.startsWith('https://')) {
+      urlPropre = 'https://' + urlPropre;
+    }
+
+    const { data, error } = await supabase
+      .from('liens_drive')
+      .insert([{
+        categorie: nouveauLienCat,
+        titre: nouveauLienTitre.trim(),
+        description: nouveauLienDesc.trim(),
+        url: urlPropre
+      }])
+      .select();
+
+    if (!error && data) {
+      setLiensDrive([data[0], ...liensDrive]);
+      setNouveauLienTitre('');
+      setNouveauLienDesc('');
+      setNouveauLienUrl('');
+    } else if (error) {
+      alert("Erreur lors de l'ajout du lien : " + error.message);
+    }
+  }
+
+  async function modifierLienDrive(lien) {
+    const nouveauTitre = prompt("Modifier le titre du lien :", lien.titre);
+    if (!nouveauTitre || !nouveauTitre.trim()) return;
+    const nouvelleDesc = prompt("Modifier la description (laisser vide si aucune) :", lien.description || '');
+    const nouvelleUrl = prompt("Modifier l'URL :", lien.url);
+    if (!nouvelleUrl || !nouvelleUrl.trim()) return;
+
+    const { error } = await supabase
+      .from('liens_drive')
+      .update({
+        titre: nouveauTitre.trim(),
+        description: (nouvelleDesc || '').trim(),
+        url: nouvelleUrl.trim()
+      })
+      .eq('id', lien.id);
+
+    if (!error) {
+      setLiensDrive(liensDrive.map(l => l.id === lien.id ? {
+        ...l,
+        titre: nouveauTitre.trim(),
+        description: (nouvelleDesc || '').trim(),
+        url: nouvelleUrl.trim()
+      } : l));
+    }
+  }
+
+  async function supprimerLienDrive(lien) {
+    if (!confirm(`Supprimer le lien "${lien.titre}" ?`)) return;
+    const { error } = await supabase.from('liens_drive').delete().eq('id', lien.id);
+    if (!error) {
+      setLiensDrive(liensDrive.filter(l => l.id !== lien.id));
+    }
+  }
+
+  // --- VALIDATION & MODÉRATION DOCUMENTS ---
   async function validerDocument(doc) {
+    const moduleFinal = doc.semestre === 'STAGES' ? 'Stages' : doc.module;
     const { error } = await supabase
       .from('documents')
       .update({ 
         statut: 'valide', 
         titre: doc.titre.trim(),
-        module: doc.module, 
+        module: moduleFinal, 
         semestre: doc.semestre,
         tableau: doc.tableau || ''
       })
@@ -258,15 +417,12 @@ export default function App() {
     }
   }
 
-  // Refuser un résumé en attente (Admin)
   async function refuserDocument(doc) {
     if (!confirm("Supprimer ce fichier de la liste d'attente ?")) return;
-    
     await supabase.from('documents').delete().eq('id', doc.id);
     setDocsEnAttente(docsEnAttente.filter(d => d.id !== doc.id));
   }
 
-  // Déplacer un résumé déjà publié vers un autre tableau (Admin)
   async function deplacerDocumentTableau(doc, nouveauTableau) {
     const { error } = await supabase
       .from('documents')
@@ -280,7 +436,6 @@ export default function App() {
     }
   }
 
-  // Modifier le nom d'un résumé déjà publié (Admin)
   async function modifierNomDocument(doc) {
     const nouveauTitre = prompt("Nouveau nom du document :", doc.titre);
     if (!nouveauTitre || !nouveauTitre.trim() || nouveauTitre.trim() === doc.titre) return;
@@ -297,7 +452,6 @@ export default function App() {
     }
   }
 
-  // Supprimer un résumé déjà publié (Admin)
   async function supprimerDocumentPublie(doc) {
     if (!confirm(`Supprimer définitivement "${doc.titre}" du site ?`)) return;
 
@@ -313,23 +467,42 @@ export default function App() {
     }
   }
 
-  // Helpers de filtrage
-  const docsDuSemestre = documents.filter(doc => doc.semestre === semestreActif);
+  // --- FILTRAGE POUR L'AFFICHAGE ---
+  const docsDeLaSection = documents.filter(doc => doc.semestre === sectionActive);
+
   const tableauxDuModuleActif = tableaux.filter(
-    t => t.semestre === semestreActif && t.module === moduleActif
+    t => t.semestre === sectionActive && t.module === moduleActif
   );
 
-  const documentsFiltres = docsDuSemestre.filter(doc => {
+  const documentsFiltres = docsDeLaSection.filter(doc => {
+    const matchRecherche = doc.titre.toLowerCase().includes(recherche.toLowerCase()) ||
+                           doc.module.toLowerCase().includes(recherche.toLowerCase()) ||
+                           (doc.tableau && doc.tableau.toLowerCase().includes(recherche.toLowerCase()));
+
+    if (sectionActive === 'STAGES') {
+      const matchDossierStage = 
+        dossierStageActif === 'Tous' || 
+        (dossierStageActif === 'Non classé' ? !doc.tableau : doc.tableau === dossierStageActif);
+      return matchDossierStage && matchRecherche;
+    }
+
     const matchModule = moduleActif === 'Tous' || doc.module === moduleActif;
     const matchTableau = 
       moduleActif === 'Tous' || 
       tableauActif === 'Tous' || 
       (tableauActif === 'Non classé' ? !doc.tableau : doc.tableau === tableauActif);
-    const matchRecherche = doc.titre.toLowerCase().includes(recherche.toLowerCase()) ||
-                           doc.module.toLowerCase().includes(recherche.toLowerCase()) ||
-                           (doc.tableau && doc.tableau.toLowerCase().includes(recherche.toLowerCase()));
+
     return matchModule && matchTableau && matchRecherche;
   });
+
+  const liensDriveFiltres = liensDrive.filter(lien => {
+    const matchCat = lien.categorie === sousOngletDrive;
+    const matchSearch = lien.titre.toLowerCase().includes(recherche.toLowerCase()) ||
+                        (lien.description && lien.description.toLowerCase().includes(recherche.toLowerCase()));
+    return matchCat && matchSearch;
+  });
+
+  const estSemestreActif = sectionActive === CONFIG_ANNEE.sem1.code || sectionActive === CONFIG_ANNEE.sem2.code;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -339,8 +512,8 @@ export default function App() {
           <div className="flex items-center gap-2 cursor-pointer" onClick={() => setOnglet('consulter')}>
             <BookOpen className="w-7 h-7 text-teal-200" />
             <div>
-              <h1 className="font-bold text-lg leading-tight">MedArchive • 1ère Année</h1>
-              <p className="text-xs text-teal-200">Bibliothèque Cloud de la Promo</p>
+              <h1 className="font-bold text-lg leading-tight">{CONFIG_ANNEE.titreSite}</h1>
+              <p className="text-xs text-teal-200">{CONFIG_ANNEE.sousTitre}</p>
             </div>
           </div>
 
@@ -351,7 +524,7 @@ export default function App() {
                 onglet === 'consulter' ? 'bg-white text-teal-800' : 'text-teal-100 hover:bg-teal-600'
               }`}
             >
-              Résumés
+              Bibliothèque
             </button>
             <button
               onClick={() => setOnglet('deposer')}
@@ -382,34 +555,52 @@ export default function App() {
       {/* CONTENU PRINCIPAL */}
       <main className="max-w-5xl w-full mx-auto px-4 py-6 flex-1">
         
-        {/* ONGLET 1 : CONSULTER LES RÉSUMÉS */}
+        {/* ONGLET 1 : CONSULTER (SEMESTRE 1 / SEMESTRE 2 / STAGES / LIENS DRIVE) */}
         {onglet === 'consulter' && (
           <div className="space-y-5">
-            {/* Sélecteur S1 / S2 + Barre de recherche */}
-            <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col sm:flex-row gap-4 justify-between">
-              <div className="flex bg-slate-100 p-1 rounded-lg self-start">
-                {['S1', 'S2'].map(sem => (
+            {/* Barre des 4 grands onglets + Recherche */}
+            <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col lg:flex-row gap-4 justify-between">
+              <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg gap-1 self-start">
+                {[CONFIG_ANNEE.sem1, CONFIG_ANNEE.sem2].map(sem => (
                   <button
-                    key={sem}
-                    onClick={() => { 
-                      setSemestreActif(sem); 
-                      setModuleActif('Tous'); 
-                      setTableauActif('Tous'); 
-                    }}
-                    className={`px-5 py-2 rounded-md text-sm font-semibold transition ${
-                      semestreActif === sem ? 'bg-teal-700 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                    key={sem.code}
+                    onClick={() => { setSectionActive(sem.code); setModuleActif('Tous'); setTableauActif('Tous'); }}
+                    className={`px-4 py-2 rounded-md text-sm font-semibold transition ${
+                      sectionActive === sem.code ? 'bg-teal-700 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Semestre {sem === 'S1' ? '1' : '2'}
+                    {sem.label}
                   </button>
                 ))}
+                <button
+                  onClick={() => { setSectionActive('STAGES'); setDossierStageActif('Tous'); }}
+                  className={`px-4 py-2 rounded-md text-sm font-semibold flex items-center gap-1.5 transition ${
+                    sectionActive === 'STAGES' ? 'bg-teal-700 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Stethoscope className="w-4 h-4" /> Stages
+                </button>
+                <button
+                  onClick={() => setSectionActive('DRIVE')}
+                  className={`px-4 py-2 rounded-md text-sm font-semibold flex items-center gap-1.5 transition ${
+                    sectionActive === 'DRIVE' ? 'bg-teal-700 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <HardDrive className="w-4 h-4" /> Liens Drive & Ressources
+                </button>
               </div>
 
               <div className="relative flex-1 max-w-md">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="text"
-                  placeholder="Rechercher un cours (ex: Ostéologie, QCM, Cycle de Krebs...)"
+                  placeholder={
+                    sectionActive === 'DRIVE' 
+                      ? "Rechercher un Drive ou un livre..." 
+                      : sectionActive === 'STAGES'
+                        ? "Rechercher un rapport de stage, guide..."
+                        : "Rechercher un cours (ex: Ostéologie, QCM...)"
+                  }
                   value={recherche}
                   onChange={(e) => setRecherche(e.target.value)}
                   className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-teal-600"
@@ -417,76 +608,140 @@ export default function App() {
               </div>
             </div>
 
-            {/* Filtres par Modules */}
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => { setModuleActif('Tous'); setTableauActif('Tous'); }}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                  moduleActif === 'Tous' 
-                    ? 'bg-slate-800 text-white border-slate-800' 
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                }`}
-              >
-                Tous les modules ({docsDuSemestre.length})
-              </button>
-              {MODULES_PAR_SEMESTRE[semestreActif].map(mod => {
-                const count = docsDuSemestre.filter(d => d.module === mod).length;
-                return (
-                  <button
-                    key={mod}
-                    onClick={() => { setModuleActif(mod); setTableauActif('Tous'); }}
-                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
-                      moduleActif === mod 
-                        ? 'bg-teal-700 text-white border-teal-700' 
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-teal-50'
-                    }`}
-                  >
-                    {mod} ({count})
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Sous-dossiers / Tableaux du module sélectionné */}
-            {moduleActif !== 'Tous' && tableauxDuModuleActif.length > 0 && (
-              <div className="bg-white p-3.5 rounded-xl border border-teal-100 shadow-sm space-y-2.5">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
-                  <Folder className="w-3.5 h-3.5 text-teal-600" /> Tableaux / Sous-matières • {moduleActif}
-                </p>
+            {/* VUE A : SEMESTRE 1 OU SEMESTRE 2 */}
+            {estSemestreActif && (
+              <>
                 <div className="flex flex-wrap gap-2">
                   <button
-                    onClick={() => setTableauActif('Tous')}
+                    onClick={() => { setModuleActif('Tous'); setTableauActif('Tous'); }}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                      moduleActif === 'Tous' 
+                        ? 'bg-slate-800 text-white border-slate-800' 
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                    }`}
+                  >
+                    Tous les modules ({docsDeLaSection.length})
+                  </button>
+                  {(MODULES_PAR_SEMESTRE[sectionActive] || []).map(mod => {
+                    const count = docsDeLaSection.filter(d => d.module === mod).length;
+                    return (
+                      <button
+                        key={mod}
+                        onClick={() => { setModuleActif(mod); setTableauActif('Tous'); }}
+                        className={`px-3 py-1.5 rounded-full text-xs font-medium border transition ${
+                          moduleActif === mod 
+                            ? 'bg-teal-700 text-white border-teal-700' 
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-teal-50'
+                        }`}
+                      >
+                        {mod} ({count})
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Sous-dossiers / Tableaux du module sélectionné */}
+                {moduleActif !== 'Tous' && tableauxDuModuleActif.length > 0 && (
+                  <div className="bg-white p-3.5 rounded-xl border border-teal-100 shadow-sm space-y-2.5">
+                    <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                      <Folder className="w-3.5 h-3.5 text-teal-600" /> Tableaux / Sous-matières • {moduleActif}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={() => setTableauActif('Tous')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                          tableauActif === 'Tous'
+                            ? 'bg-teal-800 text-white border-teal-800'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        Tout le module
+                      </button>
+
+                      {tableauxDuModuleActif.map(tab => {
+                        const countTab = docsDeLaSection.filter(d => d.module === moduleActif && d.tableau === tab.nom).length;
+                        return (
+                          <button
+                            key={tab.id}
+                            onClick={() => setTableauActif(tab.nom)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition ${
+                              tableauActif === tab.nom
+                                ? 'bg-amber-500 text-slate-900 border-amber-500 shadow-sm'
+                                : 'bg-amber-50/60 text-amber-900 border-amber-200 hover:bg-amber-100'
+                            }`}
+                          >
+                            <Folder className="w-3.5 h-3.5" /> {tab.nom} ({countTab})
+                          </button>
+                        );
+                      })}
+
+                      {docsDeLaSection.some(d => d.module === moduleActif && !d.tableau) && (
+                        <button
+                          onClick={() => setTableauActif('Non classé')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
+                            tableauActif === 'Non classé'
+                              ? 'bg-slate-700 text-white border-slate-700'
+                              : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          Autres / Non classés
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* VUE B : STAGES */}
+            {sectionActive === 'STAGES' && (
+              <div className="bg-white p-4 rounded-xl border border-teal-100 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                    <Stethoscope className="w-4 h-4 text-teal-600" /> Dossiers Stages & Rapports
+                  </p>
+                  <button
+                    onClick={() => { setCategorieDepot('STAGES'); setOnglet('deposer'); }}
+                    className="text-xs font-semibold text-teal-700 hover:underline"
+                  >
+                    + Déposer un rapport de stage
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setDossierStageActif('Tous')}
                     className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
-                      tableauActif === 'Tous'
+                      dossierStageActif === 'Tous'
                         ? 'bg-teal-800 text-white border-teal-800'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                     }`}
                   >
-                    Tout le module
+                    Tous les stages ({docsDeLaSection.length})
                   </button>
 
-                  {tableauxDuModuleActif.map(tab => {
-                    const countTab = docsDuSemestre.filter(d => d.module === moduleActif && d.tableau === tab.nom).length;
+                  {dossiersStages.map(dossier => {
+                    const countDossier = docsDeLaSection.filter(d => d.tableau === dossier.nom).length;
                     return (
                       <button
-                        key={tab.id}
-                        onClick={() => setTableauActif(tab.nom)}
+                        key={dossier.id}
+                        onClick={() => setDossierStageActif(dossier.nom)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold border flex items-center gap-1.5 transition ${
-                          tableauActif === tab.nom
+                          dossierStageActif === dossier.nom
                             ? 'bg-amber-500 text-slate-900 border-amber-500 shadow-sm'
                             : 'bg-amber-50/60 text-amber-900 border-amber-200 hover:bg-amber-100'
                         }`}
                       >
-                        <Folder className="w-3.5 h-3.5" /> {tab.nom} ({countTab})
+                        <Folder className="w-3.5 h-3.5" /> {dossier.nom} ({countDossier})
                       </button>
                     );
                   })}
 
-                  {docsDuSemestre.some(d => d.module === moduleActif && !d.tableau) && (
+                  {docsDeLaSection.some(d => !d.tableau) && (
                     <button
-                      onClick={() => setTableauActif('Non classé')}
+                      onClick={() => setDossierStageActif('Non classé')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition ${
-                        tableauActif === 'Non classé'
+                        dossierStageActif === 'Non classé'
                           ? 'bg-slate-700 text-white border-slate-700'
                           : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-slate-100'
                       }`}
@@ -498,107 +753,197 @@ export default function App() {
               </div>
             )}
 
-            {/* Liste des documents */}
-            {chargement ? (
-              <div className="text-center py-12 text-slate-500 flex flex-col items-center gap-2">
-                <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
-                <p>Chargement des documents...</p>
-              </div>
-            ) : documentsFiltres.length === 0 ? (
-              <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center">
-                <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
-                <p className="text-slate-600 font-medium">Aucun document disponible dans cette rubrique pour le moment.</p>
-                <button 
-                  onClick={() => setOnglet('deposer')}
-                  className="mt-3 text-sm text-teal-700 font-semibold hover:underline"
-                >
-                  + Partager un document
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {documentsFiltres.map(doc => {
-                  const tableauxDisponibles = tableaux.filter(
-                    t => t.semestre === doc.semestre && t.module === doc.module
-                  );
+            {/* LISTE DES DOCUMENTS (POUR SEMESTRES ET STAGES) */}
+            {sectionActive !== 'DRIVE' && (
+              chargement ? (
+                <div className="text-center py-12 text-slate-500 flex flex-col items-center gap-2">
+                  <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+                  <p>Chargement des documents...</p>
+                </div>
+              ) : documentsFiltres.length === 0 ? (
+                <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center">
+                  <FileText className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                  <p className="text-slate-600 font-medium">Aucun document disponible dans cette rubrique pour le moment.</p>
+                  <button 
+                    onClick={() => {
+                      setCategorieDepot(sectionActive);
+                      setOnglet('deposer');
+                    }}
+                    className="mt-3 text-sm text-teal-700 font-semibold hover:underline"
+                  >
+                    + Partager un document
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {documentsFiltres.map(doc => {
+                    const listeClassement = doc.semestre === 'STAGES'
+                      ? dossiersStages
+                      : tableaux.filter(t => t.semestre === doc.semestre && t.module === doc.module);
 
-                  return (
-                    <div key={doc.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                          <span className="inline-block px-2.5 py-0.5 bg-teal-50 text-teal-800 text-xs font-semibold rounded-md">
-                            {doc.module}
-                          </span>
-                          {doc.tableau && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold rounded-md">
-                              <Folder className="w-3 h-3" /> {doc.tableau}
+                    return (
+                      <div key={doc.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                            <span className="inline-block px-2.5 py-0.5 bg-teal-50 text-teal-800 text-xs font-semibold rounded-md">
+                              {doc.semestre === 'STAGES' ? 'Stages' : doc.module}
                             </span>
+                            {doc.tableau && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold rounded-md">
+                                <Folder className="w-3 h-3" /> {doc.tableau}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="font-bold text-slate-900 text-base">{doc.titre}</h3>
+                          <p className="text-xs text-slate-400 mt-1">
+                            Ajouté le {new Date(doc.created_at).toLocaleDateString('fr-FR')}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col gap-2">
+                          <a
+                            href={doc.fichier_url.replace('/view?usp=drivesdk', '/preview')}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 w-full py-2 bg-slate-900 hover:bg-teal-700 text-white text-sm font-medium rounded-lg transition"
+                          >
+                            <ExternalLink className="w-4 h-4" /> Ouvrir / Télécharger le PDF
+                          </a>
+
+                          {/* Contrôles Admin : Déplacer de dossier/tableau, Modifier le nom, Supprimer */}
+                          {session && (
+                            <div className="pt-2 border-t border-slate-100 space-y-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-slate-500 shrink-0">
+                                  {doc.semestre === 'STAGES' ? 'Dossier :' : 'Tableau :'}
+                                </span>
+                                <select
+                                  value={doc.tableau || ''}
+                                  onChange={(e) => deplacerDocumentTableau(doc, e.target.value)}
+                                  className="w-full p-1.5 border border-slate-300 rounded-md text-xs bg-slate-50 text-slate-800"
+                                >
+                                  <option value="">Non classé</option>
+                                  {listeClassement.map(item => (
+                                    <option key={item.id} value={item.nom}>{item.nom}</option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  onClick={() => modifierNomDocument(doc)}
+                                  className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Modifier le nom
+                                </button>
+                                <button
+                                  onClick={() => supprimerDocumentPublie(doc)}
+                                  className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg border border-red-200 transition"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" /> Supprimer
+                                </button>
+                              </div>
+                            </div>
                           )}
                         </div>
-                        <h3 className="font-bold text-slate-900 text-base">{doc.titre}</h3>
-                        <p className="text-xs text-slate-400 mt-1">
-                          Ajouté le {new Date(doc.created_at).toLocaleDateString('fr-FR')}
-                        </p>
                       </div>
+                    );
+                  })}
+                </div>
+              )
+            )}
 
-                      <div className="flex flex-col gap-2">
-                        <a
-                          href={doc.fichier_url.replace('/view?usp=drivesdk', '/preview')}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center justify-center gap-2 w-full py-2 bg-slate-900 hover:bg-teal-700 text-white text-sm font-medium rounded-lg transition"
-                        >
-                          <ExternalLink className="w-4 h-4" /> Ouvrir / Télécharger le PDF
-                        </a>
+            {/* VUE C : LIENS DRIVE & AUTRES RESSOURCES */}
+            {sectionActive === 'DRIVE' && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => setSousOngletDrive('FMPM')}
+                    className={`px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition ${
+                      sousOngletDrive === 'FMPM'
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-teal-50'
+                    }`}
+                  >
+                    <HardDrive className="w-4 h-4" /> Liens Drive FMPM ({liensDrive.filter(l => l.categorie === 'FMPM').length})
+                  </button>
+                  <button
+                    onClick={() => setSousOngletDrive('AUTRES')}
+                    className={`px-4 py-2 rounded-xl text-sm font-semibold border flex items-center gap-2 transition ${
+                      sousOngletDrive === 'AUTRES'
+                        ? 'bg-teal-700 text-white border-teal-700 shadow-sm'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-teal-50'
+                    }`}
+                  >
+                    <BookOpen className="w-4 h-4" /> Liens Autres Ressources ({liensDrive.filter(l => l.categorie === 'AUTRES').length})
+                  </button>
+                </div>
 
-                        {/* Contrôles Admin : Déplacer de tableau, Modifier le nom, Supprimer */}
-                        {session && (
-                          <div className="pt-2 border-t border-slate-100 space-y-2">
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[11px] font-medium text-slate-500 shrink-0">Tableau :</span>
-                              <select
-                                value={doc.tableau || ''}
-                                onChange={(e) => deplacerDocumentTableau(doc, e.target.value)}
-                                className="w-full p-1.5 border border-slate-300 rounded-md text-xs bg-slate-50 text-slate-800"
-                              >
-                                <option value="">Non classé</option>
-                                {tableauxDisponibles.map(t => (
-                                  <option key={t.id} value={t.nom}>{t.nom}</option>
-                                ))}
-                              </select>
-                            </div>
+                {liensDriveFiltres.length === 0 ? (
+                  <div className="bg-white rounded-xl border border-dashed border-slate-300 p-10 text-center">
+                    <LinkIcon className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+                    <p className="text-slate-600 font-medium">Aucun lien ajouté dans cette catégorie pour le moment.</p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {liensDriveFiltres.map(lien => (
+                      <div key={lien.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-3">
+                        <div>
+                          <span className={`inline-block px-2.5 py-0.5 text-xs font-semibold rounded-md mb-2 ${
+                            lien.categorie === 'FMPM' 
+                              ? 'bg-teal-50 text-teal-800' 
+                              : 'bg-indigo-50 text-indigo-800'
+                          }`}>
+                            {lien.categorie === 'FMPM' ? 'Drive Cours FMPM' : 'Ressource Complémentaire'}
+                          </span>
+                          <h3 className="font-bold text-slate-900 text-base">{lien.titre}</h3>
+                          {lien.description && (
+                            <p className="text-xs text-slate-600 mt-1">{lien.description}</p>
+                          )}
+                        </div>
 
-                            <div className="grid grid-cols-2 gap-2">
+                        <div className="flex flex-col gap-2">
+                          <a
+                            href={lien.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center justify-center gap-2 w-full py-2 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium rounded-lg transition"
+                          >
+                            <ExternalLink className="w-4 h-4" /> Ouvrir le dossier Drive
+                          </a>
+
+                          {session && (
+                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
                               <button
-                                onClick={() => modifierNomDocument(doc)}
+                                onClick={() => modifierLienDrive(lien)}
                                 className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition"
                               >
-                                <Pencil className="w-3.5 h-3.5" /> Modifier le nom
+                                <Pencil className="w-3.5 h-3.5" /> Modifier
                               </button>
                               <button
-                                onClick={() => supprimerDocumentPublie(doc)}
+                                onClick={() => supprimerLienDrive(lien)}
                                 className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg border border-red-200 transition"
                               >
-                                <XCircle className="w-3.5 h-3.5" /> Supprimer
+                                <Trash2 className="w-3.5 h-3.5" /> Supprimer
                               </button>
                             </div>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* ONGLET 2 : DÉPOSER UN RÉSUMÉ */}
+        {/* ONGLET 2 : DÉPOSER UN DOCUMENT (RÉSUMÉ OU RAPPORT DE STAGE) */}
         {onglet === 'deposer' && (
           <div className="max-w-xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
             <h2 className="text-xl font-bold text-slate-900 mb-1">Partager un document avec la promo</h2>
             <p className="text-sm text-slate-500 mb-6">
-              Ton fichier sera vérifié et classé par un Admin avant d'être publié.
+              Cours, résumé, QCM ou rapport de stage : ton fichier sera vérifié et classé par un Admin avant publication.
             </p>
 
             {messageSucces && (
@@ -609,42 +954,65 @@ export default function App() {
             )}
 
             <form onSubmit={gererEnvoiResume} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className={categorieDepot === 'STAGES' ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-3'}>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Semestre *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Rubrique *</label>
                   <select
-                    value={semestreDepot}
+                    value={categorieDepot}
                     onChange={(e) => {
-                      setSemestreDepot(e.target.value);
-                      setModuleDepot(MODULES_PAR_SEMESTRE[e.target.value][0]);
+                      const val = e.target.value;
+                      setCategorieDepot(val);
+                      if (val !== 'STAGES') {
+                        setModuleDepot(MODULES_PAR_SEMESTRE[val][0]);
+                      }
                       setTableauDepot('');
                     }}
                     className="w-full p-2.5 border border-slate-300 rounded-lg text-sm bg-white"
                   >
-                    <option value="S1">Semestre 1</option>
-                    <option value="S2">Semestre 2</option>
+                    <option value={CONFIG_ANNEE.sem1.code}>{CONFIG_ANNEE.sem1.label}</option>
+                    <option value={CONFIG_ANNEE.sem2.code}>{CONFIG_ANNEE.sem2.label}</option>
+                    <option value="STAGES">Stages (Rapports, Guides...)</option>
                   </select>
                 </div>
 
+                {categorieDepot !== 'STAGES' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Module *</label>
+                    <select
+                      value={moduleDepot}
+                      onChange={(e) => {
+                        setModuleDepot(e.target.value);
+                        setTableauDepot('');
+                      }}
+                      className="w-full p-2.5 border border-slate-300 rounded-lg text-sm bg-white"
+                    >
+                      {(MODULES_PAR_SEMESTRE[categorieDepot] || []).map(mod => (
+                        <option key={mod} value={mod}>{mod}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Sélection optionnelle du dossier de Stage */}
+              {categorieDepot === 'STAGES' && dossiersStages.length > 0 && (
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Module *</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Dossier Stage (Optionnel)</label>
                   <select
-                    value={moduleDepot}
-                    onChange={(e) => {
-                      setModuleDepot(e.target.value);
-                      setTableauDepot('');
-                    }}
+                    value={tableauDepot}
+                    onChange={(e) => setTableauDepot(e.target.value)}
                     className="w-full p-2.5 border border-slate-300 rounded-lg text-sm bg-white"
                   >
-                    {MODULES_PAR_SEMESTRE[semestreDepot].map(mod => (
-                      <option key={mod} value={mod}>{mod}</option>
+                    <option value="">Laisser l'Admin classer</option>
+                    {dossiersStages.map(d => (
+                      <option key={d.id} value={d.nom}>{d.nom}</option>
                     ))}
                   </select>
                 </div>
-              </div>
+              )}
 
-              {/* Sélection optionnelle du tableau si des tableaux existent déjà pour ce module */}
-              {tableaux.filter(t => t.semestre === semestreDepot && t.module === moduleDepot).length > 0 && (
+              {/* Sélection optionnelle du tableau de module */}
+              {categorieDepot !== 'STAGES' && tableaux.filter(t => t.semestre === categorieDepot && t.module === moduleDepot).length > 0 && (
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Tableau / Sous-matière (Optionnel)</label>
                   <select
@@ -654,7 +1022,7 @@ export default function App() {
                   >
                     <option value="">Laisser l'Admin classer</option>
                     {tableaux
-                      .filter(t => t.semestre === semestreDepot && t.module === moduleDepot)
+                      .filter(t => t.semestre === categorieDepot && t.module === moduleDepot)
                       .map(t => (
                         <option key={t.id} value={t.nom}>{t.nom}</option>
                       ))}
@@ -663,11 +1031,15 @@ export default function App() {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Titre du cours ou chapitre *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Titre du document *</label>
                 <input
                   type="text"
                   required
-                  placeholder="Ex: Anatomie du membre supérieur - Ostéologie"
+                  placeholder={
+                    categorieDepot === 'STAGES'
+                      ? "Ex: Rapport de stage d'immersion - Centre de Santé..."
+                      : "Ex: Anatomie du membre supérieur - Ostéologie"
+                  }
                   value={titre}
                   onChange={(e) => setTitre(e.target.value)}
                   className="w-full p-2.5 border border-slate-300 rounded-lg text-sm"
@@ -675,7 +1047,7 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Fichier (PDF recommandé, max 35 Mo) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Fichier (PDF recommandé) *</label>
                 <input
                   type="file"
                   required
@@ -737,7 +1109,7 @@ export default function App() {
                 <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200">
                   <div>
                     <h2 className="font-bold text-slate-900">Espace Administration MedArchive</h2>
-                    <p className="text-xs text-slate-500">Crée tes tableaux de classement et valide les fichiers envoyés.</p>
+                    <p className="text-xs text-slate-500">Gère tes tableaux, dossiers de stages, liens Drive et validations.</p>
                   </div>
                   <button
                     onClick={() => { supabase.auth.signOut(); setSession(null); }}
@@ -747,10 +1119,112 @@ export default function App() {
                   </button>
                 </div>
 
-                {/* BLOC A : CRÉER ET GÉRER LES TABLEAUX (SOUS-DOSSIERS) */}
+                {/* BLOC 1 : GESTION DES LIENS GOOGLE DRIVE (FMPM & AUTRES RESSOURCES) */}
                 <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
                   <div className="flex items-center gap-2 text-slate-900 font-bold text-base">
-                    <FolderPlus className="w-5 h-5 text-teal-700" /> Gestion des Tableaux (Sous-matières / Dossiers)
+                    <HardDrive className="w-5 h-5 text-teal-700" /> Ajouter un Lien Google Drive / Ressource
+                  </div>
+
+                  <form onSubmit={ajouterLienDrive} className="space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <select
+                        value={nouveauLienCat}
+                        onChange={(e) => setNouveauLienCat(e.target.value)}
+                        className="p-2 border border-slate-300 rounded-lg text-xs bg-white font-semibold"
+                      >
+                        <option value="FMPM">Liens Drive FMPM (Cours...)</option>
+                        <option value="AUTRES">Liens Autres Ressources (Livres...)</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        required
+                        placeholder="Titre (ex: Drive Cours S1 2026)"
+                        value={nouveauLienTitre}
+                        onChange={(e) => setNouveauLienTitre(e.target.value)}
+                        className="p-2 border border-slate-300 rounded-lg text-xs sm:col-span-2"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <input
+                        type="text"
+                        placeholder="Description courte (Optionnel)"
+                        value={nouveauLienDesc}
+                        onChange={(e) => setNouveauLienDesc(e.target.value)}
+                        className="p-2 border border-slate-300 rounded-lg text-xs"
+                      />
+
+                      <input
+                        type="text"
+                        required
+                        placeholder="Coller le lien https://drive.google.com/..."
+                        value={nouveauLienUrl}
+                        onChange={(e) => setNouveauLienUrl(e.target.value)}
+                        className="p-2 border border-slate-300 rounded-lg text-xs"
+                      />
+
+                      <button
+                        type="submit"
+                        className="py-2 px-3 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition"
+                      >
+                        <Plus className="w-4 h-4" /> Publier le lien
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                {/* BLOC 2 : GESTION DES DOSSIERS DE STAGES */}
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2 text-slate-900 font-bold text-base">
+                    <Stethoscope className="w-5 h-5 text-teal-700" /> Gestion des Dossiers de Stages
+                  </div>
+
+                  <form onSubmit={creerDossierStage} className="flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nom du dossier (ex: Stage d'immersion, Guide externat, Topo...)"
+                      value={nouveauDossierStage}
+                      onChange={(e) => setNouveauDossierStage(e.target.value)}
+                      className="flex-1 p-2 border border-slate-300 rounded-lg text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="py-2 px-4 bg-teal-700 hover:bg-teal-800 text-white rounded-lg text-xs font-semibold transition"
+                    >
+                      + Créer le dossier Stage
+                    </button>
+                  </form>
+
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {dossiersStages.length === 0 ? (
+                      <span className="text-xs text-slate-400 italic">Aucun dossier de stage créé pour le moment.</span>
+                    ) : (
+                      dossiersStages.map(dossier => (
+                        <span
+                          key={dossier.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 text-amber-900 border border-amber-200 rounded-lg text-xs font-medium"
+                        >
+                          <Folder className="w-3.5 h-3.5 text-amber-600" /> {dossier.nom}
+                          <button
+                            type="button"
+                            onClick={() => supprimerDossierStage(dossier)}
+                            className="text-red-500 hover:text-red-700 ml-1"
+                            title="Supprimer ce dossier"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* BLOC 3 : CRÉER ET GÉRER LES TABLEAUX DE MODULES */}
+                <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2 text-slate-900 font-bold text-base">
+                    <FolderPlus className="w-5 h-5 text-teal-700" /> Gestion des Tableaux par Module
                   </div>
 
                   <form onSubmit={creerTableau} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
@@ -762,8 +1236,8 @@ export default function App() {
                       }}
                       className="p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                     >
-                      <option value="S1">Semestre 1</option>
-                      <option value="S2">Semestre 2</option>
+                      <option value={CONFIG_ANNEE.sem1.code}>{CONFIG_ANNEE.sem1.label}</option>
+                      <option value={CONFIG_ANNEE.sem2.code}>{CONFIG_ANNEE.sem2.label}</option>
                     </select>
 
                     <select
@@ -771,7 +1245,7 @@ export default function App() {
                       onChange={(e) => setNouveauTabModule(e.target.value)}
                       className="p-2 border border-slate-300 rounded-lg text-xs bg-white font-medium"
                     >
-                      {MODULES_PAR_SEMESTRE[nouveauTabSemestre].map(mod => (
+                      {(MODULES_PAR_SEMESTRE[nouveauTabSemestre] || []).map(mod => (
                         <option key={mod} value={mod}>{mod}</option>
                       ))}
                     </select>
@@ -793,10 +1267,9 @@ export default function App() {
                     </button>
                   </form>
 
-                  {/* Liste des tableaux existants pour le module sélectionné */}
                   <div className="pt-2 border-t border-slate-100">
                     <p className="text-xs text-slate-500 mb-2">
-                      Tableaux actifs dans <span className="font-semibold text-slate-700">{nouveauTabModule} ({nouveauTabSemestre})</span> :
+                      Tableaux actifs dans <span className="font-semibold text-slate-700">{nouveauTabModule} ({obtenirLabelSemestre(nouveauTabSemestre)})</span> :
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {tableaux.filter(t => t.semestre === nouveauTabSemestre && t.module === nouveauTabModule).length === 0 ? (
@@ -825,7 +1298,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* BLOC B : DOCUMENTS EN ATTENTE DE VALIDATION */}
+                {/* BLOC 4 : DOCUMENTS EN ATTENTE DE VALIDATION */}
                 <div className="space-y-3">
                   <h3 className="font-bold text-slate-900 text-base px-1">
                     Fichiers en attente de vérification ({docsEnAttente.length})
@@ -837,16 +1310,17 @@ export default function App() {
                     </div>
                   ) : (
                     docsEnAttente.map((doc, index) => {
-                      const tabsDisponibles = tableaux.filter(
-                        t => t.semestre === doc.semestre && t.module === doc.module
-                      );
+                      const estStage = doc.semestre === 'STAGES';
+                      const listeSousDossiers = estStage
+                        ? dossiersStages
+                        : tableaux.filter(t => t.semestre === doc.semestre && t.module === doc.module);
 
                       return (
                         <div key={doc.id} className="bg-white p-4 rounded-xl border border-amber-200 shadow-sm space-y-3">
                           <div className="flex flex-wrap justify-between items-start gap-2 gap-y-3">
                             <div className="flex-1 min-w-[220px]">
                               <span className="text-xs font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                                En attente • {doc.semestre}
+                                En attente • {obtenirLabelSemestre(doc.semestre)}
                               </span>
                               <input
                                 type="text"
@@ -857,7 +1331,6 @@ export default function App() {
                                   setDocsEnAttente(copie);
                                 }}
                                 className="w-full font-bold text-slate-900 mt-1.5 px-2 py-1 border border-slate-200 rounded text-sm focus:border-teal-600 focus:outline-none"
-                                title="Modifier le nom avant publication"
                               />
                             </div>
 
@@ -871,22 +1344,40 @@ export default function App() {
                             </a>
                           </div>
 
-                          {/* Choix du Module et du Tableau par l'Admin */}
                           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
                             <select
-                              value={doc.module}
+                              value={doc.semestre}
                               onChange={(e) => {
+                                const val = e.target.value;
                                 const copie = [...docsEnAttente];
-                                copie[index].module = e.target.value;
+                                copie[index].semestre = val;
+                                copie[index].module = val === 'STAGES' ? 'Stages' : MODULES_PAR_SEMESTRE[val][0];
                                 copie[index].tableau = '';
                                 setDocsEnAttente(copie);
                               }}
-                              className="p-1.5 border border-slate-300 rounded text-xs bg-white"
+                              className="p-1.5 border border-slate-300 rounded text-xs bg-white font-medium"
                             >
-                              {MODULES_PAR_SEMESTRE[doc.semestre].map(m => (
-                                <option key={m} value={m}>{m}</option>
-                              ))}
+                              <option value={CONFIG_ANNEE.sem1.code}>{CONFIG_ANNEE.sem1.code}</option>
+                              <option value={CONFIG_ANNEE.sem2.code}>{CONFIG_ANNEE.sem2.code}</option>
+                              <option value="STAGES">Stages</option>
                             </select>
+
+                            {!estStage && (
+                              <select
+                                value={doc.module}
+                                onChange={(e) => {
+                                  const copie = [...docsEnAttente];
+                                  copie[index].module = e.target.value;
+                                  copie[index].tableau = '';
+                                  setDocsEnAttente(copie);
+                                }}
+                                className="p-1.5 border border-slate-300 rounded text-xs bg-white"
+                              >
+                                {(MODULES_PAR_SEMESTRE[doc.semestre] || []).map(m => (
+                                  <option key={m} value={m}>{m}</option>
+                                ))}
+                              </select>
+                            )}
 
                             <select
                               value={doc.tableau || ''}
@@ -897,9 +1388,9 @@ export default function App() {
                               }}
                               className="p-1.5 border border-amber-300 rounded text-xs bg-amber-50/50 text-slate-800"
                             >
-                              <option value="">Tableau : Non classé</option>
-                              {tabsDisponibles.map(t => (
-                                <option key={t.id} value={t.nom}>Tableau : {t.nom}</option>
+                              <option value="">{estStage ? 'Dossier : Non classé' : 'Tableau : Non classé'}</option>
+                              {listeSousDossiers.map(t => (
+                                <option key={t.id} value={t.nom}>{t.nom}</option>
                               ))}
                             </select>
 
