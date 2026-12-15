@@ -5,10 +5,19 @@ import {
   CheckCircle, XCircle, Eye, LogOut, Lock, Loader2, ExternalLink 
 } from 'lucide-react';
 
-// --- CONNEXION SUPABASE ---
+// --- CONNEXION SUPABASE & GOOGLE DRIVE ---
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 const supabase = createClient(supabaseUrl, supabaseKey);
+
+const GOOGLE_SCRIPT_URL = "PASTE_YOUR_EXEC_URL_HERE";
+
+const fileToBase64 = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.readAsDataURL(file);
+  reader.onload = () => resolve(reader.result.split(',')[1]);
+  reader.onerror = (error) => reject(error);
+});
 
 // --- LISTE DES MODULES ---
 const MODULES_PAR_SEMESTRE = {
@@ -88,7 +97,7 @@ export default function App() {
     if (!error && data) setDocsEnAttente(data);
   }
 
-  // Envoi d'un résumé par un étudiant
+  // Envoi d'un résumé par un étudiant vers Google Drive
   async function gererEnvoiResume(e) {
     e.preventDefault();
     if (!fichier || !titre.trim()) return;
@@ -97,22 +106,24 @@ export default function App() {
     setMessageSucces('');
 
     try {
-      // 1. Nettoyer le nom du fichier et uploader vers Storage
-      const extension = fichier.name.split('.').pop();
-      const nomFichierUnique = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${extension}`;
-      
-      const { error: uploadError } = await supabase.storage
-        .from('resumes')
-        .upload(nomFichierUnique, fichier);
+      // 1. Convertir le fichier et l'envoyer vers ton Google Drive (400 Go)
+      const base64Data = await fileToBase64(fichier);
 
-      if (uploadError) throw uploadError;
+      const driveResponse = await fetch(GOOGLE_SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({
+          filename: `${Date.now()}_${fichier.name}`,
+          mimeType: fichier.type || "application/pdf",
+          base64: base64Data
+        })
+      });
 
-      // 2. Récupérer le lien public du PDF
-      const { data: urlData } = supabase.storage
-        .from('resumes')
-        .getPublicUrl(nomFichierUnique);
+      const driveResult = await driveResponse.json();
+      if (driveResult.status !== "success") {
+        throw new Error(driveResult.message || "Erreur lors de l'envoi vers Google Drive");
+      }
 
-      // 3. Enregistrer dans la base de données avec statut "en_attente"
+      // 2. Enregistrer le lien Google Drive dans la base de données avec statut "en_attente"
       const { error: dbError } = await supabase
         .from('documents')
         .insert([{
@@ -120,7 +131,7 @@ export default function App() {
           semestre: semestreDepot,
           module: moduleDepot,
           auteur: auteur.trim() || 'Anonyme',
-          fichier_url: urlData.publicUrl,
+          fichier_url: driveResult.url,
           statut: 'en_attente'
         }]);
 
@@ -131,7 +142,7 @@ export default function App() {
       setAuteur('');
       setFichier(null);
       e.target.reset();
-      setMessageSucces('Merci ! Ton résumé a bien été envoyé. Il sera visible par la promo dès validation par le admin.');
+      setMessageSucces('Merci ! Ton résumé a bien été envoyé. Il sera visible par la promo dès validation par un Admin.');
     } catch (err) {
       alert("Erreur lors de l'envoi : " + err.message);
     } finally {
@@ -168,15 +179,11 @@ export default function App() {
     }
   }
 
-  // Refuser et supprimer un résumé (Admin)
+  // Refuser un résumé (Admin)
   async function refuserDocument(doc) {
-    if (!confirm("Supprimer définitivement ce fichier ?")) return;
+    if (!confirm("Supprimer ce résumé de la liste d'attente ?")) return;
     
-    // Extraire le nom du fichier depuis l'URL pour le supprimer du Storage
-    const nomFichier = doc.fichier_url.split('/').pop();
-    await supabase.storage.from('resumes').remove([nomFichier]);
     await supabase.from('documents').delete().eq('id', doc.id);
-    
     setDocsEnAttente(docsEnAttente.filter(d => d.id !== doc.id));
   }
 
@@ -224,7 +231,7 @@ export default function App() {
               className={`p-2 rounded-lg transition relative ${
                 onglet === 'admin' ? 'bg-amber-400 text-slate-900' : 'text-teal-200 hover:bg-teal-600'
               }`}
-              title="Espace Validation PDE"
+              title="Espace Validation Admin"
             >
               <ShieldCheck className="w-5 h-5" />
               {session && docsEnAttente.length > 0 && (
@@ -348,7 +355,7 @@ export default function App() {
           <div className="max-w-xl mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
             <h2 className="text-xl font-bold text-slate-900 mb-1">Partager un résumé avec la promo</h2>
             <p className="text-sm text-slate-500 mb-6">
-              Ton fichier sera vérifié par un administrateur du PDE avant d'être publié dans le module correspondant.
+              Ton fichier sera vérifié par un Admin avant d'être publié dans le module correspondant.
             </p>
 
             {messageSucces && (
@@ -438,13 +445,13 @@ export default function App() {
           </div>
         )}
 
-        {/* ONGLET 3 : ESPACE ADMIN (VALIDATION PDE) */}
+        {/* ONGLET 3 : ESPACE ADMIN */}
         {onglet === 'admin' && (
           <div className="max-w-3xl mx-auto">
             {!session ? (
               <div className="max-w-sm mx-auto bg-white p-6 rounded-xl shadow-sm border border-slate-200">
                 <div className="flex items-center gap-2 text-slate-800 font-bold text-lg mb-4">
-                  <Lock className="w-5 h-5 text-teal-700" /> Espace Modération admin
+                  <Lock className="w-5 h-5 text-teal-700" /> Espace Modération Admin
                 </div>
                 {erreurAdmin && <p className="text-red-600 text-xs mb-3">{erreurAdmin}</p>}
                 <form onSubmit={connexionAdmin} className="space-y-3">
