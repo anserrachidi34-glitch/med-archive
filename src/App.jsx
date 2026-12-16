@@ -36,7 +36,7 @@ const CONFIG_ANNEE = {
       "Biostatistique et Santé publique",
       "Biologie et génétique fondamentale",
       "Chimie-Biochimie",
-      "Méthodologie de travail universitaire"
+      "Méthodologie de travail universitaire",
       "Conseils des étudiants et Guides"
     ]
   },
@@ -49,7 +49,7 @@ const CONFIG_ANNEE = {
       "Bactériologie-Virologie",
       "Physiologie 1",
       "Biophysique",
-      "Anglais"
+      "Anglais",
       "Conseils des étudiants et Guides"
     ]
   }
