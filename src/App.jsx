@@ -3,7 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { 
   BookOpen, Upload, ShieldCheck, Search, FileText, Folder, FolderPlus,
   CheckCircle, XCircle, Eye, LogOut, Lock, Loader2, ExternalLink, Pencil, Trash2,
-  Stethoscope, HardDrive, Link as LinkIcon, Plus
+  Stethoscope, HardDrive, Link as LinkIcon, Plus, ArrowUp, ArrowDown
 } from 'lucide-react';
 
 // --- CONNEXION SUPABASE & GOOGLE DRIVE ---
@@ -27,6 +27,7 @@ const fileToBase64 = (file) => new Promise((resolve, reject) => {
 const CONFIG_ANNEE = {
   titreSite: "MedArchive • 1ère Année",
   sousTitre: "Bibliothèque Collaborative FMPM",
+  promo: "FPM 2026-2027",
   sem1: {
     code: "S1",
     label: "Semestre 1",
@@ -138,6 +139,7 @@ export default function App() {
         .from('documents')
         .select('*')
         .eq('statut', 'valide')
+        .order('position', { ascending: true })
         .order('created_at', { ascending: false }),
       supabase
         .from('tableaux')
@@ -150,6 +152,7 @@ export default function App() {
       supabase
         .from('liens_drive')
         .select('*')
+        .order('position', { ascending: true })
         .order('created_at', { ascending: false })
     ]);
     
@@ -206,7 +209,8 @@ export default function App() {
           tableau: tableauDepot || '',
           auteur: 'Promo',
           fichier_url: driveResult.url,
-          statut: 'en_attente'
+          statut: 'en_attente',
+          position: 0
         }]);
 
       if (dbError) throw dbError;
@@ -351,7 +355,8 @@ export default function App() {
         categorie: nouveauLienCat,
         titre: nouveauLienTitre.trim(),
         description: nouveauLienDesc.trim(),
-        url: urlPropre
+        url: urlPropre,
+        position: 0
       }])
       .select();
 
@@ -409,7 +414,8 @@ export default function App() {
         titre: doc.titre.trim(),
         module: moduleFinal, 
         semestre: doc.semestre,
-        tableau: doc.tableau || ''
+        tableau: doc.tableau || '',
+        position: 0
       })
       .eq('id', doc.id);
 
@@ -467,6 +473,53 @@ export default function App() {
     } else {
       alert("Erreur lors de la suppression : " + error.message);
     }
+  }
+
+  // --- RÉORGANISER L'ORDRE D'AFFICHAGE (MONTER / DESCENDRE) ---
+  async function deplacerOrdreDocument(indexDansListe, direction) {
+    const cibleIndex = indexDansListe + direction;
+    if (cibleIndex < 0 || cibleIndex >= documentsFiltres.length) return;
+
+    const nouvelleListe = [...documentsFiltres];
+    const temp = nouvelleListe[indexDansListe];
+    nouvelleListe[indexDansListe] = nouvelleListe[cibleIndex];
+    nouvelleListe[cibleIndex] = temp;
+
+    const misesAJour = nouvelleListe.map((item, idx) => ({ id: item.id, position: idx + 1 }));
+    const mapPositions = Object.fromEntries(misesAJour.map(m => [m.id, m.position]));
+
+    setDocuments(
+      documents
+        .map(d => (mapPositions[d.id] !== undefined ? { ...d, position: mapPositions[d.id] } : d))
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    );
+
+    await Promise.all(
+      misesAJour.map(m => supabase.from('documents').update({ position: m.position }).eq('id', m.id))
+    );
+  }
+
+  async function deplacerOrdreLien(indexDansListe, direction) {
+    const cibleIndex = indexDansListe + direction;
+    if (cibleIndex < 0 || cibleIndex >= liensDriveFiltres.length) return;
+
+    const nouvelleListe = [...liensDriveFiltres];
+    const temp = nouvelleListe[indexDansListe];
+    nouvelleListe[indexDansListe] = nouvelleListe[cibleIndex];
+    nouvelleListe[cibleIndex] = temp;
+
+    const misesAJour = nouvelleListe.map((item, idx) => ({ id: item.id, position: idx + 1 }));
+    const mapPositions = Object.fromEntries(misesAJour.map(m => [m.id, m.position]));
+
+    setLiensDrive(
+      liensDrive
+        .map(l => (mapPositions[l.id] !== undefined ? { ...l, position: mapPositions[l.id] } : l))
+        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    );
+
+    await Promise.all(
+      misesAJour.map(m => supabase.from('liens_drive').update({ position: m.position }).eq('id', m.id))
+    );
   }
 
   // --- FILTRAGE POUR L'AFFICHAGE ---
@@ -778,7 +831,7 @@ export default function App() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {documentsFiltres.map(doc => {
+                  {documentsFiltres.map((doc, index) => {
                     const listeClassement = doc.semestre === 'STAGES'
                       ? dossiersStages
                       : tableaux.filter(t => t.semestre === doc.semestre && t.module === doc.module);
@@ -812,9 +865,28 @@ export default function App() {
                             <ExternalLink className="w-4 h-4" /> Ouvrir / Télécharger le PDF
                           </a>
 
-                          {/* Contrôles Admin : Déplacer de dossier/tableau, Modifier le nom, Supprimer */}
+                          {/* Contrôles Admin : Ordre (Monter/Descendre), Déplacer de dossier/tableau, Modifier le nom, Supprimer */}
                           {session && (
                             <div className="pt-2 border-t border-slate-100 space-y-2">
+                              {!recherche.trim() && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    onClick={() => deplacerOrdreDocument(index, -1)}
+                                    disabled={index === 0}
+                                    className="inline-flex items-center justify-center gap-1 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition"
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" /> Monter
+                                  </button>
+                                  <button
+                                    onClick={() => deplacerOrdreDocument(index, 1)}
+                                    disabled={index === documentsFiltres.length - 1}
+                                    className="inline-flex items-center justify-center gap-1 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition"
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" /> Descendre
+                                  </button>
+                                </div>
+                              )}
+
                               <div className="flex items-center gap-1.5">
                                 <span className="text-[11px] font-medium text-slate-500 shrink-0">
                                   {doc.semestre === 'STAGES' ? 'Dossier :' : 'Tableau :'}
@@ -888,7 +960,7 @@ export default function App() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {liensDriveFiltres.map(lien => (
+                    {liensDriveFiltres.map((lien, index) => (
                       <div key={lien.id} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:shadow-md transition flex flex-col justify-between gap-3">
                         <div>
                           <span className={`inline-block px-2.5 py-0.5 text-xs font-semibold rounded-md mb-2 ${
@@ -911,23 +983,44 @@ export default function App() {
                             rel="noopener noreferrer"
                             className="inline-flex items-center justify-center gap-2 w-full py-2 bg-teal-700 hover:bg-teal-800 text-white text-sm font-medium rounded-lg transition"
                           >
-<ExternalLink className="w-4 h-4" /> {lien.categorie === 'FMPM' ? 'Ouvrir le dossier Drive' : 'Ouvrir'}
+                            <ExternalLink className="w-4 h-4" /> {lien.categorie === 'FMPM' ? 'Ouvrir le dossier Drive' : 'Ouvrir'}
                           </a>
 
                           {session && (
-                            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-                              <button
-                                onClick={() => modifierLienDrive(lien)}
-                                className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition"
-                              >
-                                <Pencil className="w-3.5 h-3.5" /> Modifier
-                              </button>
-                              <button
-                                onClick={() => supprimerLienDrive(lien)}
-                                className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg border border-red-200 transition"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" /> Supprimer
-                              </button>
+                            <div className="space-y-2 pt-2 border-t border-slate-100">
+                              {!recherche.trim() && (
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    onClick={() => deplacerOrdreLien(index, -1)}
+                                    disabled={index === 0}
+                                    className="inline-flex items-center justify-center gap-1 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition"
+                                  >
+                                    <ArrowUp className="w-3.5 h-3.5" /> Monter
+                                  </button>
+                                  <button
+                                    onClick={() => deplacerOrdreLien(index, 1)}
+                                    disabled={index === liensDriveFiltres.length - 1}
+                                    className="inline-flex items-center justify-center gap-1 py-1.5 bg-slate-100 hover:bg-slate-200 disabled:opacity-40 text-slate-800 text-xs font-semibold rounded-lg border border-slate-300 transition"
+                                  >
+                                    <ArrowDown className="w-3.5 h-3.5" /> Descendre
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-2 gap-2">
+                                <button
+                                  onClick={() => modifierLienDrive(lien)}
+                                  className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold rounded-lg border border-amber-200 transition"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" /> Modifier
+                                </button>
+                                <button
+                                  onClick={() => supprimerLienDrive(lien)}
+                                  className="inline-flex items-center justify-center gap-1.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold rounded-lg border border-red-200 transition"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                                </button>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -1421,6 +1514,18 @@ export default function App() {
           </div>
         )}
       </main>
+
+      {/* PIED DE PAGE */}
+      <footer className="bg-white border-t border-slate-200 py-4 px-4 mt-8">
+        <div className="max-w-5xl mx-auto text-center text-xs text-slate-500 space-y-1">
+          <p className="font-semibold text-slate-700">
+            MedArchive • Plateforme collaborative des résumés de la promo {CONFIG_ANNEE.promo}
+          </p>
+          <p>
+            Fiches de révision, QCM, rapports de stage et ressources partagés par et pour les étudiants.
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
