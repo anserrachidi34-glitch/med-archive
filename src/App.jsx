@@ -37,6 +37,7 @@ const CONFIG_ANNEE = {
       "Biologie et génétique fondamentale",
       "Chimie-Biochimie",
       "Méthodologie de travail universitaire"
+      "Conseils des étudiants et Guides"
     ]
   },
   sem2: {
@@ -49,6 +50,7 @@ const CONFIG_ANNEE = {
       "Physiologie 1",
       "Biophysique",
       "Anglais"
+      "Conseils des étudiants et Guides"
     ]
   }
 };
