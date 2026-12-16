@@ -27,7 +27,7 @@ const fileToBase64 = (file) => new Promise((resolve, reject) => {
 const CONFIG_ANNEE = {
   titreSite: "MedArchive • 1ère Année",
   sousTitre: "Bibliothèque Collaborative FMPM",
-  promo: "FPM 2026-2027",
+  promo: "FMPM 2026-2027",
   sem1: {
     code: "S1",
     label: "Semestre 1",
