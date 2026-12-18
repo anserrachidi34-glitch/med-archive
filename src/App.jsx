@@ -1142,7 +1142,7 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Fichier (PDF recommandé, max 35 Mb) *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Fichier (PDF recommandé, max 35 MB) *</label>
                 <input
                   type="file"
                   required
